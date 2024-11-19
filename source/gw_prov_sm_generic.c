@@ -90,7 +90,7 @@
 #include <telemetry_busmessage_sender.h>
 #include "safec_lib_common.h"
 
-#if defined(_XB6_PRODUCT_REQ_) || defined(_CBR2_PRODUCT_REQ_)
+#if defined(_XB6_PRODUCT_REQ_) || defined(_CBR2_PRODUCT_REQ_) || defined(_RDKB_GLOBAL_PRODUCT_REQ_)
 #include "platform_hal.h"
 #endif
 //Added for lxcserver thread function
@@ -223,6 +223,17 @@ static void _get_shell_output (FILE *fp, char *buf, int len);
 #define BRG_INST_SIZE 5
 #define BUF_SIZE 256
 #endif
+
+#if defined(_RDKB_GLOBAL_PRODUCT_REQ_)
+#define SYSEVENT_ULA_ADDRESS            "ula_address"
+#define SYSEVENT_LAN_ULA_ADDRESS        "lan_ula_address"
+#define SYSEVENT_VENDOR_SPEC            "vendor_spec"
+
+#define LAN_BRIDGE_NAME                 "brlan0"
+#define ENTERPRISE_ID                   3561 //Broadband Forum.
+#define OPTION_16                       16
+#endif /** _RDKB_GLOBAL_PRODUCT_REQ_ */
+
 typedef enum
 {
     DOCESAFE_ENABLE_DISABLE_extIf,
@@ -367,6 +378,105 @@ STATIC void GWPEthWan_EnterRouterMode(void);
 /**************************************************************************/
 /*      LOCAL FUNCTIONS:                                                  */
 /**************************************************************************/
+#if defined(_RDKB_GLOBAL_PRODUCT_REQ_)
+/** IsThisCurrentPartnerID() */
+static unsigned char IsThisCurrentPartnerID( const char* pcPartnerID )
+{
+    if ( NULL != pcPartnerID )
+    {
+        char actmpPartnerID[64] = {0};
+
+        if( (syscfg_get(NULL, "PartnerID", actmpPartnerID, sizeof(actmpPartnerID)) == 0 ) && \
+            ( actmpPartnerID[ 0 ] != '\0' ) && \
+            ( 0 == strcmp( pcPartnerID, actmpPartnerID ) ) )
+        {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/** IsThisFeatureApplicable() */
+unsigned char IsThisFeatureApplicable( const char* pcFeatureDBFlag )
+{
+    if ( NULL != pcFeatureDBFlag )
+    {
+        char actmpResult[64] = {0};
+
+        if( ( (syscfg_get( NULL, pcFeatureDBFlag, actmpResult, sizeof(actmpResult)) == 0) ) && \
+            ( actmpResult[ 0 ] != '\0' ) && \
+            ( 0 == strncmp(actmpResult, "true", 4) ) )
+        {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+#if defined(_SCER11BEL_PRODUCT_REQ_)
+static int getVendorClassInfo(char *buffer, int length)
+{
+    char model[32] = "";
+    char swVersion[64] = "";
+    char hwVersion[64] = "";
+    char serialNumber[64] = "";
+
+    //Get model name.
+    if (platform_hal_GetModelName(model))
+    {
+        GWPROV_PRINT("Failed to get the Device model name from platform layer \n");
+        return -1;
+    }
+
+    //Get Software version.
+    if (platform_hal_GetSoftwareVersion(swVersion, 64))
+    {
+        GWPROV_PRINT("Failed to get the Device software version from platform layer \n");
+        return -1;
+    }
+
+    //Get serial number.
+    if(platform_hal_GetSerialNumber(serialNumber))
+    {
+        GWPROV_PRINT("Failed to get the Device serial number \n");
+        return -1;
+    }
+
+    //Get hardware version.
+    if(platform_hal_GetHardwareVersion(hwVersion))
+    {
+        GWPROV_PRINT("Failed to get the Device hardware version from platform layer \n");
+        return -1;
+    }
+
+    snprintf (buffer, (length -1), "%s|%s|%s|%s",
+        swVersion,
+        hwVersion,
+        model,
+        serialNumber);
+
+    return 0;
+}
+
+static void set_vendor_spec_conf( void )
+{
+    char vendor_class[256] = {0};
+    if(getVendorClassInfo(vendor_class, 256) == 0)
+    {
+        char vendor_spec_info[512] = {0};
+        snprintf(vendor_spec_info, sizeof(vendor_spec_info)-1, "%d-%d-\"%s\"", ENTERPRISE_ID, OPTION_16, vendor_class);
+        sysevent_set(sysevent_fd, sysevent_token, SYSEVENT_VENDOR_SPEC, vendor_spec_info, 0);
+    }
+    else
+    {
+        GWPROV_PRINT("getVendorClassInfo failed");
+    }
+}
+#endif /** _SCER11BEL_PRODUCT_REQ_ */
+#endif /** _RDKB_GLOBAL_PRODUCT_REQ_ */
+
 STATIC int IsEthWanEnabled(void)
 {
     char buf[32];
@@ -1279,6 +1389,27 @@ static void *GWP_sysevent_threadfunc(void *data)
                           l3net_inst = strtok(NULL, " ");
                       }
 #endif
+#if defined(_RDKB_GLOBAL_PRODUCT_REQ_)
+                      if ( TRUE == IsThisFeatureApplicable("LANULASupport") )
+                      {
+                        char tmp_buf[128] = {0};
+
+                        sysevent_get(sysevent_fd_gs, sysevent_token_gs, SYSEVENT_ULA_ADDRESS, tmp_buf, sizeof(tmp_buf));
+                        if(tmp_buf[0] != '\0') {
+                            sysevent_set(sysevent_fd_gs, sysevent_token_gs, SYSEVENT_LAN_ULA_ADDRESS, tmp_buf, 0);
+
+                            //Assign ULA on top of LAN Bridge
+                            v_secure_system("ip -6 addr add %s/64 dev %s", tmp_buf, LAN_BRIDGE_NAME);
+                        }                      
+                      }
+#if defined(_SCER11BEL_PRODUCT_REQ_)
+                      if ( TRUE == IsThisCurrentPartnerID("sky-uk") )
+                      {
+                        set_vendor_spec_conf();
+                        v_secure_system("gw_lan_refresh &");
+                      }
+#endif /** _SCER11BEL_PRODUCT_REQ_ */
+#endif /** _RDKB_GLOBAL_PRODUCT_REQ_ */
 
                       if (!hotspot_started) {
 #if defined(INTEL_PUMA7) || defined(_COSA_BCM_MIPS_) || defined(_COSA_BCM_ARM_) ||  defined(_COSA_INTEL_XB3_ARM_) || defined(_COSA_QCA_ARM_)
