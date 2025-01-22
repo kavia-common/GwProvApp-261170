@@ -1339,7 +1339,17 @@ static void *GWP_sysevent_threadfunc(void *data)
 
 #if defined(RDK_ONEWIFI) && (defined(_XB6_PRODUCT_REQ_) || defined(_WNXL11BWL_PRODUCT_REQ_) || defined(_SCER11BEL_PRODUCT_REQ_) || defined(_CBR2_PRODUCT_REQ_))
         GWPROV_PRINT("CALL VLAN UTIL TO SET UP LNF\n");
+#if defined(_RDKB_GLOBAL_PRODUCT_REQ_)
+        char lnfEnabled[8] = {0};
+        syscfg_get(NULL, "lost_and_found_enable", lnfEnabled, sizeof(lnfEnabled));
+        if(strncmp(lnfEnabled, "false", 5) != 0)
+        {
+            sysevent_set(sysevent_fd_gs, sysevent_token_gs, "lnf-setup","6", 0);
+	}
+#else
         sysevent_set(sysevent_fd_gs, sysevent_token_gs, "lnf-setup","6", 0);
+#endif
+        
 #endif
 #if defined (WIFI_MANAGE_SUPPORTED)
                           char aManageWiFiEnabled[BUF_LEN_8] = {0};
