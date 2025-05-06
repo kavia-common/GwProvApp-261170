@@ -1352,29 +1352,39 @@ static void *GWP_sysevent_threadfunc(void *data)
         
 #endif
 #if defined (WIFI_MANAGE_SUPPORTED)
+                          char cAmenityReceived [BUF_LEN_8] = {0};
                           char aManageWiFiEnabled[BUF_LEN_8] = {0};
                           int retPsmGet = CCSP_SUCCESS;
                           char *pParamVal = NULL;
+                          if(syscfg_get( NULL, "Is_Amenity_Received", cAmenityReceived, BUF_LEN_8))
+                          {
+                              GWPROV_PRINT("Failed to read Is_Amenity_Received flag from Syscfg\n");
+                          }
+                          GWPROV_PRINT("Is_Amenity_Received: %s\n",cAmenityReceived);
                           syscfg_get(NULL, "Manage_WiFi_Enabled", aManageWiFiEnabled, sizeof(aManageWiFiEnabled));
                           GWPROV_PRINT("aManageWiFiEnabled:%s\n", aManageWiFiEnabled);
-                          if (!strncmp(aManageWiFiEnabled, "true", 4))
+                          // Create Manage WiFi bridge only if Amenity Network is not enabled
+                          if (strncmp(cAmenityReceived, "true", 4) != 0)
                           {
-                              if (NULL != bus_handle)
+                              if (!strncmp(aManageWiFiEnabled, "true", 4))
                               {
-                                  retPsmGet = PSM_Get_Record_Value2(bus_handle,g_Subsystem, MANAGE_WIFI_INDEX_STRING, NULL, &pParamVal);
-                                  if ((retPsmGet == CCSP_SUCCESS) && (NULL != pParamVal))
+                                  if (NULL != bus_handle)
                                   {
-                                      GWPROV_PRINT("setting multinet-up %s\n", pParamVal);
-                                      sysevent_set(sysevent_fd_gs, sysevent_token_gs, "multinet-up",pParamVal, 0);
-                                      if(bus_handle != NULL)
+                                      retPsmGet = PSM_Get_Record_Value2(bus_handle,g_Subsystem, MANAGE_WIFI_INDEX_STRING, NULL, &pParamVal);
+                                      if ((retPsmGet == CCSP_SUCCESS) && (NULL != pParamVal))
                                       {
-                                          ((CCSP_MESSAGE_BUS_INFO *)bus_handle)->freefunc(pParamVal);
+                                          GWPROV_PRINT("setting multinet-up %s\n", pParamVal);
+                                          sysevent_set(sysevent_fd_gs, sysevent_token_gs, "multinet-up",pParamVal, 0);
+                                          if(bus_handle != NULL)
+                                          {
+                                              ((CCSP_MESSAGE_BUS_INFO *)bus_handle)->freefunc(pParamVal);
+                                          }
                                       }
                                   }
-                              }
-                              else
-                              {
-                                  GWPROV_PRINT("bus_handle is NULL\n");
+                                  else
+                                  {
+                                      GWPROV_PRINT("bus_handle is NULL\n");
+                                  }
                               }
                           }
 #endif /*WIFI_MANAGE_SUPPORTED*/
